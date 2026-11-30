@@ -6,21 +6,39 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "search": "NODE_OPTIONS=--conditions=react-server tsx scripts/run-search.ts",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "sql": "NODE_OPTIONS=--conditions=react-server tsx scripts/sql.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "cheerio": "^1.2.0",
+    "clsx": "^2.1.1",
+    "framer-motion": "^14.14.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.84.0",
     "next": "16.4.6",
+    "postgres": "^4.2.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-leaflet": "^5.0.0",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }
