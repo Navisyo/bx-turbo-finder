@@ -21,7 +21,8 @@ async function createDriver(): Promise<Driver> {
     const sql = postgres(url, { prepare: false, max: 4, idle_timeout: 20, connect_timeout: 15, onnotice: () => {} });
     driver = {
       kind: "postgres",
-      query: async (text, params = []) => (await sql.unsafe(text, params as never[])) as unknown as Row[],
+      // postgres.js vuelve a serializar los parámetros tipados como jsonb: se envían como texto y los convierte el servidor.
+      query: async (text, params = []) => (await sql.unsafe(text.replace(/\$(\d+)::jsonb/g, "$$$1::text::jsonb"), params as never[])) as unknown as Row[],
       exec: async (text) => { await sql.unsafe(text); },
     };
   } else {
