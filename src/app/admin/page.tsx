@@ -1,10 +1,19 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { fechaHora, eur } from "@/lib/format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TABS = ["Resumen", "Fuentes", "Búsquedas", "Dudosos", "Duplicados", "Fuentes nuevas", "Errores", "Costes", "Configuración"] as const;
 const ST: Record<string, string> = { operativa: "text-emerald-300", bloqueada: "text-rouge-soft", pendiente: "text-amber-300", inaccesible: "text-orange-300", desactivada: "text-steel-400" };
+
+function T({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-white/10"><table className="w-full min-w-[640px] text-left text-sm">
+      <thead className="bg-graphite-800 text-xs uppercase tracking-wider text-steel-400"><tr>{head.map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+      <tbody>{rows.length ? rows.map((r, i) => <tr key={i} className="border-t border-white/5 align-top">{r.map((c, j) => <td key={j} className="px-3 py-2">{c}</td>)}</tr>) : <tr><td className="px-3 py-4 text-steel-500" colSpan={head.length}>Sin datos todavía.</td></tr>}</tbody>
+    </table></div>);
+}
 
 export default function Admin() {
   const [d, setD] = useState<any>(null);
@@ -22,6 +31,8 @@ export default function Admin() {
     setD(j); setAuth("ok");
     setTerms((j.settings.extra_search_terms ?? []).join("\n")); setHour(j.settings.schedule.hour); setLimits(j.settings.limits);
   }, []);
+  // Carga inicial de datos del panel.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
 
   async function act(body: any, ok = "Hecho") {
@@ -50,11 +61,6 @@ export default function Admin() {
       </form>
     </main>);
 
-  const T = ({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) => (
-    <div className="overflow-x-auto rounded-xl border border-white/10"><table className="w-full min-w-[640px] text-left text-sm">
-      <thead className="bg-graphite-800 text-xs uppercase tracking-wider text-steel-400"><tr>{head.map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
-      <tbody>{rows.length ? rows.map((r, i) => <tr key={i} className="border-t border-white/5 align-top">{r.map((c, j) => <td key={j} className="px-3 py-2">{c}</td>)}</tr>) : <tr><td className="px-3 py-4 text-steel-500" colSpan={head.length}>Sin datos todavía.</td></tr>}</tbody>
-    </table></div>);
   const active = d.runs.find((r: any) => r.status === "en_cola" || r.status === "en_curso");
 
   return (
@@ -64,7 +70,7 @@ export default function Admin() {
         <div className="flex flex-wrap gap-2">
           <button className="btn btn-primary" disabled={!!active} onClick={() => act({ action: "start_search" }, "Búsqueda lanzada")}>{active ? "Búsqueda en curso…" : "Lanzar búsqueda manual"}</button>
           <button className="btn btn-ghost" onClick={load}>Actualizar</button>
-          <a className="btn btn-ghost" href="/">Ver sitio</a>
+          <Link className="btn btn-ghost" href="/">Ver sitio</Link>
           <button className="btn btn-ghost" onClick={async () => { await fetch("/api/admin/login", { method: "DELETE" }); setAuth("login"); }}>Salir</button>
         </div>
       </div>

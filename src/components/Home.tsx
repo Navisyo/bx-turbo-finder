@@ -68,6 +68,8 @@ export default function Home() {
   }, [load]);
 
   useEffect(() => {
+    // Carga inicial y reanudación del seguimiento si ya hay una búsqueda en curso.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load().then((j) => { const lr = j?.meta?.last_run; if (lr && (lr.status === "en_cola" || lr.status === "en_curso")) follow(lr.id); });
     return () => { if (poll.current) clearInterval(poll.current); };
   }, [load, follow]);
