@@ -16,6 +16,6 @@ export async function GET(req: Request) {
   const decision = force ? { run: true, reason: "Forzada" } : shouldRunNow(new Date(), schedule, lastDay);
   if (!decision.run) return Response.json({ started: false, reason: decision.reason });
   const { run, created, reason } = await startRun("cron");
-  if (created) kickRun(run.id, new URL(req.url).origin);
+  if (created) await kickRun(run.id, new URL(req.url).origin);
   return Response.json({ started: created, run: run.id, reason: reason ?? decision.reason });
 }

@@ -98,7 +98,7 @@ export async function POST(req: Request) {
     }
     case "start_search": {
       const { run, created, reason } = await startRun("admin");
-      if (created) kickRun(run.id, new URL(req.url).origin);
+      if (created) await kickRun(run.id, new URL(req.url).origin);
       return Response.json({ ok: true, run: run.id, created, reason: reason ?? null });
     }
     default: return bad("Acción desconocida");

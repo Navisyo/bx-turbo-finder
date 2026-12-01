@@ -11,7 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     // Si el trabajador se quedó sin latido (instancia cortada), este sondeo lo reanuda.
     const stalled = await q1("update search_runs set heartbeat_at = now() where id = $1 and status in ('en_cola','en_curso') and heartbeat_at < now() - interval '75 seconds' returning id", [id]);
-    if (stalled) kickRun(id, new URL(req.url).origin);
+    if (stalled) await kickRun(id, new URL(req.url).origin);
     return Response.json(await getProgress(id), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 503 });

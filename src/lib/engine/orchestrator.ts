@@ -144,15 +144,18 @@ export async function processRun(runId: string, budgetMs = 45000): Promise<boole
   const t0 = Date.now();
   const limits = await getSetting<Limits>("limits");
   await q("update search_runs set status = 'en_curso', heartbeat_at = now() where id = $1 and status = 'en_cola'", [runId]);
-  // Tareas huérfanas (instancia anterior cortada): vuelven a la cola.
-  await q("update search_tasks set status = 'pendiente' where run_id = $1 and status = 'en_curso' and kind <> 'finalizar' and started_at < now() - interval '4 minutes'", [runId]);
+  // Tareas huérfanas (instancia anterior cortada: llevan más que la vida máxima de una invocación): vuelven a la cola.
+  const requeue = () => q("update search_tasks set status = 'pendiente' where run_id = $1 and status = 'en_curso' and kind <> 'finalizar' and started_at < now() - interval '5 minutes 30 seconds'", [runId]);
+  await requeue();
   const worker = async () => {
     while (Date.now() - t0 < budgetMs) {
       const task = await claimTask(runId);
       if (!task) {
         const open = await q1("select count(*)::int as n from search_tasks where run_id = $1 and kind <> 'finalizar' and status in ('pendiente','en_curso')", [runId]);
         if (!open?.n) return;
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 3000));
+        await requeue();
+        await q("update search_runs set heartbeat_at = now() where id = $1", [runId]);
         continue;
       }
       await runTask(task, runId);

@@ -1,18 +1,17 @@
 import "server-only";
-import { after } from "next/server";
-import { processRun } from "@/lib/engine/orchestrator";
 
 /**
- * Ejecuta la búsqueda DESPUÉS de responder al navegador (la petición nunca espera a la extracción).
- * Cada invocación trabaja un tiempo acotado; si queda trabajo, releva en una nueva invocación del trabajador.
+ * Arranca (o releva) el trabajador de una búsqueda en una invocación PROPIA de /api/worker.
+ * La extracción corre dentro de esa petición —con sus 300 s completos—, nunca en segundo plano tras responder:
+ * en Vercel el trabajo posterior a la respuesta se congela a los pocos segundos.
+ * Aquí solo se espera lo justo para que la petición salga; el trabajador sigue aunque se corte la espera.
  */
-export function kickRun(runId: string, origin: string) {
-  after(async () => {
-    try {
-      const done = await processRun(runId, Number(process.env.WORKER_BUDGET_MS ?? 220000));
-      if (!done) {
-        await fetch(`${origin}/api/worker?run=${runId}`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET ?? ""}` }, signal: AbortSignal.timeout(5000) }).catch(() => {});
-      }
-    } catch (e) { console.error("[runner]", e); }
-  });
+export async function kickRun(runId: string, origin: string): Promise<void> {
+  try {
+    await fetch(`${origin}/api/worker?run=${runId}`, {
+      method: "POST", cache: "no-store",
+      headers: { authorization: `Bearer ${process.env.CRON_SECRET ?? ""}` },
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch { /* la espera se corta a propósito: el trabajador ya está en marcha */ }
 }

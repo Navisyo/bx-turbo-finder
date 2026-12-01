@@ -8,7 +8,7 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const { run, created, reason } = await startRun("manual");
-    if (created) kickRun(run.id, new URL(req.url).origin);
+    if (created) await kickRun(run.id, new URL(req.url).origin);
     return Response.json({ created, reason: reason ?? null, progress: await getProgress(run.id) });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 503 });
