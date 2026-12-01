@@ -25,10 +25,12 @@ async function createDriver(): Promise<Driver> {
     // En serverless la instancia se suspende entre peticiones y los sockets del pool mueren sin avisar.
     // Por eso: (1) tras 4 s de inactividad se abre un pool nuevo; (2) si una consulta no responde en 12 s,
     // se descarta el pool y se reintenta UNA vez con conexión nueva; (3) nunca se espera indefinidamente.
-    const renew = () => { const old = sql; sql = connect(); void old.end({ timeout: 0 }).catch(() => {}); };
-    const run = async (text: string, params: unknown[]): Promise<Row[]> => {
+    // El pool antiguo se cierra con margen: las consultas que aún viajan por él pueden terminar.
+    const renew = () => { const old = sql; sql = connect(); void old.end({ timeout: 20 }).catch(() => {}); };
+    const run = async (text: string, params: unknown[], used?: { client?: unknown }): Promise<Row[]> => {
       if (busy === 0 && Date.now() - lastUse > 4000) renew();
       const client = sql;
+      if (used) used.client = client;
       busy++;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -39,11 +41,12 @@ async function createDriver(): Promise<Driver> {
       } finally { clearTimeout(timer); busy--; lastUse = Date.now(); }
     };
     const safe = async (text: string, params: unknown[] = []): Promise<Row[]> => {
-      try { return await run(text, params); }
+      const used: { client?: unknown } = {};
+      try { return await run(text, params, used); }
       catch (e) {
         const msg = String((e as Error).message);
         if (!/SIN_RESPUESTA|CONNECTION_(CLOSED|ENDED|DESTROYED)|ECONNRESET|EPIPE|ETIMEDOUT|CONNECT_TIMEOUT/.test(msg + String((e as { code?: string }).code ?? ""))) throw e;
-        renew();
+        if (used.client === sql) renew(); // si otra petición ya renovó el pool, se reutiliza el nuevo
         return run(text, params).catch((e2) => { throw new Error(`Base de datos sin respuesta: ${String((e2 as Error).message).replace("SIN_RESPUESTA: ", "")}`); });
       }
     };
