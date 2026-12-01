@@ -22,7 +22,13 @@ async function createDriver(): Promise<Driver> {
     driver = {
       kind: "postgres",
       // postgres.js vuelve a serializar los parámetros tipados como jsonb: se envían como texto y los convierte el servidor.
-      query: async (text, params = []) => (await sql.unsafe(text.replace(/\$(\d+)::jsonb/g, "$$$1::text::jsonb"), params as never[])) as unknown as Row[],
+      query: async (text, params = []) => {
+        // Ninguna consulta puede colgar una invocación: a los 25 s se aborta con un error que identifica la consulta.
+        const pending = sql.unsafe(text.replace(/\$(\d+)::jsonb/g, "$$$1::text::jsonb"), params as never[]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { pending.cancel(); rej(new Error(`Consulta SQL sin respuesta tras 25 s: ${text.replace(/\s+/g, " ").slice(0, 90)}`)); }, 25000); });
+        try { return (await Promise.race([pending, timeout])) as unknown as Row[]; } finally { clearTimeout(timer); }
+      },
       exec: async (text) => { await sql.unsafe(text); },
     };
   } else {

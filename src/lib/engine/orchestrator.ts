@@ -60,10 +60,13 @@ async function runSourceTask(task: Row, runId: string): Promise<void> {
   let httpStatus: number | null = null;
   const fresh = new Set((await q("select external_id from listings where source_id = $1 and detail_fetched_at > now() - interval '6 days'", [source.id])).map((r) => r.external_id));
   let budget = limits.max_detail_fetches_per_run;
+  // Latido: renueva la marca de la tarea y de la búsqueda (como mucho cada 10 s).
+  let lastBeat = 0;
+  const beat = async () => { if (Date.now() - lastBeat < 10000) return; lastBeat = Date.now(); await q("update search_tasks set started_at = now() where id = $1", [task.id]); await q("update search_runs set heartbeat_at = now() where id = $1", [runId]); };
   const saveProgress = () => q("update search_tasks set result = $2::jsonb where id = $1", [task.id, JSON.stringify({ ...stats, queries: queries.length })]);
   const ctx: AdapterContext = {
     sourceId: source.id, config: source.config ?? {}, terms: [...SEARCH_TERMS, ...(Array.isArray(extra) ? extra : [])],
-    fetch: async (url) => { const r = await politeFetch(url, { delayMs: limits.request_delay_ms }); httpStatus = r.status; await q("update search_runs set heartbeat_at = now() where id = $1", [runId]); return r; },
+    fetch: async (url) => { await beat(); const r = await politeFetch(url, { delayMs: limits.request_delay_ms }); httpStatus = r.status; return r; },
     hasFreshDetail: (id) => fresh.has(id),
     takeDetailBudget: () => budget-- > 0,
     logQuery: (qq) => { queries.push(qq); },
@@ -84,7 +87,8 @@ async function runSourceTask(task: Row, runId: string): Promise<void> {
     for (const l of french) {
       try { await ingestListing(l, source.id, runId, stats); }
       catch (e) { ctx.logError(l.url, "ingesta", String((e as Error).message)); }
-      if (stats.detected % 5 === 0) { await saveProgress(); await q("update search_runs set heartbeat_at = now() where id = $1", [runId]); }
+      await beat();
+      if (stats.detected % 5 === 0) await saveProgress();
     }
     // Disponibilidad: un anuncio solo se da por retirado tras DOS verificaciones fallidas consecutivas en búsquedas correctas.
     const unseen = await q("select id, url, vehicle_id, missing_count from listings where source_id = $1 and (last_run_id is null or last_run_id <> $2) and availability <> 'retirado' and classification <> 'no_relevante'", [source.id, runId]);
@@ -144,8 +148,8 @@ export async function processRun(runId: string, budgetMs = 45000): Promise<boole
   const t0 = Date.now();
   const limits = await getSetting<Limits>("limits");
   await q("update search_runs set status = 'en_curso', heartbeat_at = now() where id = $1 and status = 'en_cola'", [runId]);
-  // Tareas huérfanas (instancia anterior cortada: llevan más que la vida máxima de una invocación): vuelven a la cola.
-  const requeue = () => q("update search_tasks set status = 'pendiente' where run_id = $1 and status = 'en_curso' and kind <> 'finalizar' and started_at < now() - interval '5 minutes 30 seconds'", [runId]);
+  // Tareas huérfanas: cada tarea renueva su marca (started_at) mientras trabaja; 90 s sin renovarla = instancia cortada → vuelve a la cola.
+  const requeue = () => q("update search_tasks set status = 'pendiente' where run_id = $1 and status = 'en_curso' and kind <> 'finalizar' and started_at < now() - interval '90 seconds'", [runId]);
   await requeue();
   const worker = async () => {
     while (Date.now() - t0 < budgetMs) {
