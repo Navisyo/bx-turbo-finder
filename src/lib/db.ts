@@ -18,7 +18,7 @@ async function createDriver(): Promise<Driver> {
   let driver: Driver;
   if (url) {
     const { default: postgres } = await import("postgres");
-    const connect = () => postgres(url, { prepare: false, max: 3, idle_timeout: 10, connect_timeout: 10, onnotice: () => {} });
+    const connect = () => postgres(url, { prepare: false, max: 4, idle_timeout: 10, connect_timeout: 10, onnotice: () => {} });
     let sql = connect();
     let lastUse = Date.now();
     let busy = 0;
@@ -27,7 +27,18 @@ async function createDriver(): Promise<Driver> {
     // se descarta el pool y se reintenta UNA vez con conexión nueva; (3) nunca se espera indefinidamente.
     // El pool antiguo se cierra con margen: las consultas que aún viajan por él pueden terminar.
     const renew = () => { const old = sql; sql = connect(); void old.end({ timeout: 20 }).catch(() => {}); };
+    // Cola propia: postgres.js (con prepare:false tras un pooler) deja colgadas las consultas que esperan conexión libre.
+    // Nunca se le entregan más consultas simultáneas que conexiones tiene el pool.
+    const MAX = 3;
+    let inFlight = 0;
+    const waiters: (() => void)[] = [];
+    const acquire = () => (inFlight < MAX ? (inFlight++, Promise.resolve()) : new Promise<void>((res) => waiters.push(res)));
+    const release = () => { const next = waiters.shift(); if (next) next(); else inFlight--; };
     const run = async (text: string, params: unknown[], used?: { client?: unknown }): Promise<Row[]> => {
+      await acquire();
+      try { return await runNow(text, params, used); } finally { release(); }
+    };
+    const runNow = async (text: string, params: unknown[], used?: { client?: unknown }): Promise<Row[]> => {
       if (busy === 0 && Date.now() - lastUse > 4000) renew();
       const client = sql;
       if (used) used.client = client;
