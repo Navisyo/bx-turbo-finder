@@ -2,7 +2,6 @@ import { q, q1, setSetting, getSetting } from "@/lib/db";
 import { isAdmin } from "@/lib/admin";
 import { startRun } from "@/lib/engine/orchestrator";
 import { refreshVehicle } from "@/lib/engine/ingest";
-import { kickRun } from "@/lib/runner";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -98,7 +97,6 @@ export async function POST(req: Request) {
     }
     case "start_search": {
       const { run, created, reason } = await startRun("admin");
-      if (created) await kickRun(run.id, new URL(req.url).origin);
       return Response.json({ ok: true, run: run.id, created, reason: reason ?? null });
     }
     default: return bad("Acción desconocida");

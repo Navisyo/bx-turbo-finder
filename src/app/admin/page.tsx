@@ -41,6 +41,17 @@ export default function Admin() {
     const j = await r.json();
     setMsg(r.ok ? (j.reason ?? ok) : j.error);
     await load();
+    if (r.ok && body.action === "start_search" && j.run) {
+      // El navegador impulsa la búsqueda por tramos (ver /api/search/[id]).
+      for (let i = 0; i < 80; i++) {
+        try {
+          const p = await (await fetch(`/api/search/${j.run}?trabajar=1`, { cache: "no-store" })).json();
+          setMsg(`Búsqueda ${p.estado}: ${p.fuentes.consultadas + p.fuentes.fallidas} de ${p.fuentes.total} fuentes, ${p.contadores.anuncios_detectados} anuncios`);
+          if (p.estado !== "en_cola" && p.estado !== "en_curso") break;
+        } catch { await new Promise((res) => setTimeout(res, 3000)); }
+      }
+      await load();
+    }
   }
   async function login(e: React.FormEvent) {
     e.preventDefault(); setMsg(null);

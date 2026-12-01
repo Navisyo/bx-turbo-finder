@@ -18,7 +18,7 @@ async function createDriver(): Promise<Driver> {
   let driver: Driver;
   if (url) {
     const { default: postgres } = await import("postgres");
-    const sql = postgres(url, { prepare: false, max: 4, idle_timeout: 20, connect_timeout: 15, onnotice: () => {} });
+    const sql = postgres(url, { prepare: false, max: 3, idle_timeout: 10, connect_timeout: 15, onnotice: () => {} });
     driver = {
       kind: "postgres",
       // postgres.js vuelve a serializar los parámetros tipados como jsonb: se envían como texto y los convierte el servidor.
@@ -56,6 +56,9 @@ async function migrate(d: Driver) {
 }
 
 async function seed(d: Driver) {
+  // Arranques en frío: si el registro ya está sembrado con todas las fuentes, no se repite (ahorra ~20 consultas).
+  const have = await d.query("select (select count(*)::int from source_registry where discovered = false) as s, (select count(*)::int from system_settings) as k");
+  if (have[0]?.s >= SOURCE_SEEDS.length && have[0]?.k >= Object.keys(DEFAULT_SETTINGS).length) return;
   for (const s of SOURCE_SEEDS) {
     // Inserta fuentes nuevas; en las existentes solo refresca metadatos no editables por el administrador.
     await d.query(

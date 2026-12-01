@@ -42,6 +42,7 @@ export default function Home() {
   const [compare, setCompare] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pumping = useRef<string | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -56,6 +57,16 @@ export default function Home() {
 
   const follow = useCallback((id: string) => {
     if (poll.current) clearInterval(poll.current);
+    // Impulso: cada petición procesa un tramo real de la búsqueda en el servidor; se encadenan hasta terminar.
+    (async () => {
+      pumping.current = id;
+      for (let i = 0; i < 80 && pumping.current === id; i++) {
+        try {
+          const p = await (await fetch(`/api/search/${id}?trabajar=1`, { cache: "no-store" })).json();
+          if (p.estado && p.estado !== "en_cola" && p.estado !== "en_curso") break;
+        } catch { await new Promise((r) => setTimeout(r, 3000)); }
+      }
+    })();
     poll.current = setInterval(async () => {
       try {
         const p = await (await fetch(`/api/search/${id}`, { cache: "no-store" })).json();
@@ -71,7 +82,7 @@ export default function Home() {
     // Carga inicial y reanudación del seguimiento si ya hay una búsqueda en curso.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load().then((j) => { const lr = j?.meta?.last_run; if (lr && (lr.status === "en_cola" || lr.status === "en_curso")) follow(lr.id); });
-    return () => { if (poll.current) clearInterval(poll.current); };
+    return () => { if (poll.current) clearInterval(poll.current); pumping.current = null; };
   }, [load, follow]);
 
   const running = starting || (progress && (progress.estado === "en_cola" || progress.estado === "en_curso"));
