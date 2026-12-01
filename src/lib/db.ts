@@ -18,18 +18,40 @@ async function createDriver(): Promise<Driver> {
   let driver: Driver;
   if (url) {
     const { default: postgres } = await import("postgres");
-    const sql = postgres(url, { prepare: false, max: 3, idle_timeout: 10, connect_timeout: 15, onnotice: () => {} });
+    const connect = () => postgres(url, { prepare: false, max: 3, idle_timeout: 10, connect_timeout: 10, onnotice: () => {} });
+    let sql = connect();
+    let lastUse = Date.now();
+    let busy = 0;
+    // En serverless la instancia se suspende entre peticiones y los sockets del pool mueren sin avisar.
+    // Por eso: (1) tras 4 s de inactividad se abre un pool nuevo; (2) si una consulta no responde en 12 s,
+    // se descarta el pool y se reintenta UNA vez con conexión nueva; (3) nunca se espera indefinidamente.
+    const renew = () => { const old = sql; sql = connect(); void old.end({ timeout: 0 }).catch(() => {}); };
+    const run = async (text: string, params: unknown[]): Promise<Row[]> => {
+      if (busy === 0 && Date.now() - lastUse > 4000) renew();
+      const client = sql;
+      busy++;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const pending = params.length ? client.unsafe(text, params as never[]) : client.unsafe(text);
+        const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error(`SIN_RESPUESTA: ${text.replace(/\s+/g, " ").slice(0, 90)}`)), 12000); });
+        pending.catch(() => {});
+        return (await Promise.race([pending, timeout])) as unknown as Row[];
+      } finally { clearTimeout(timer); busy--; lastUse = Date.now(); }
+    };
+    const safe = async (text: string, params: unknown[] = []): Promise<Row[]> => {
+      try { return await run(text, params); }
+      catch (e) {
+        const msg = String((e as Error).message);
+        if (!/SIN_RESPUESTA|CONNECTION_(CLOSED|ENDED|DESTROYED)|ECONNRESET|EPIPE|ETIMEDOUT|CONNECT_TIMEOUT/.test(msg + String((e as { code?: string }).code ?? ""))) throw e;
+        renew();
+        return run(text, params).catch((e2) => { throw new Error(`Base de datos sin respuesta: ${String((e2 as Error).message).replace("SIN_RESPUESTA: ", "")}`); });
+      }
+    };
     driver = {
       kind: "postgres",
       // postgres.js vuelve a serializar los parámetros tipados como jsonb: se envían como texto y los convierte el servidor.
-      query: async (text, params = []) => {
-        // Ninguna consulta puede colgar una invocación: a los 25 s se aborta con un error que identifica la consulta.
-        const pending = sql.unsafe(text.replace(/\$(\d+)::jsonb/g, "$$$1::text::jsonb"), params as never[]);
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => { pending.cancel(); rej(new Error(`Consulta SQL sin respuesta tras 25 s: ${text.replace(/\s+/g, " ").slice(0, 90)}`)); }, 25000); });
-        try { return (await Promise.race([pending, timeout])) as unknown as Row[]; } finally { clearTimeout(timer); }
-      },
-      exec: async (text) => { await sql.unsafe(text); },
+      query: (text, params = []) => safe(text.replace(/\$(\d+)::jsonb/g, "$$$1::text::jsonb"), params),
+      exec: async (text) => { await safe(text); },
     };
   } else {
     if (process.env.VERCEL) throw new Error("DATABASE_URL no está configurada: la base de datos de producción no está conectada.");
