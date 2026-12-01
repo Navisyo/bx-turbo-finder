@@ -67,11 +67,15 @@ test.describe("portada", () => {
   test("favoritos persistentes y comparador", async ({ page }) => {
     const cards = page.getByTestId("vehicle-card");
     test.skip((await cards.count()) < 2, "Hacen falta dos vehículos");
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/favorites") && r.ok());
     await cards.nth(0).getByRole("button", { name: "Guardar en favoritos" }).last().click();
+    await saved; // la interfaz marca el favorito al instante; se espera a que el servidor lo guarde antes de recargar
     await expect(cards.nth(0).getByText("En favoritos")).toBeVisible();
     await page.reload();
     await expect(page.getByTestId("vehicle-card").nth(0).getByText("En favoritos")).toBeVisible();
+    const removed = page.waitForResponse((r) => r.url().endsWith("/api/favorites") && r.ok());
     await page.getByTestId("vehicle-card").nth(0).getByRole("button", { name: "En favoritos" }).click(); // limpiar
+    await removed;
     await page.getByTestId("vehicle-card").nth(0).getByRole("button", { name: "Comparar" }).click();
     await page.getByTestId("vehicle-card").nth(1).getByRole("button", { name: "Comparar" }).click();
     await page.getByRole("button", { name: "Comparar", exact: true }).last().click();
